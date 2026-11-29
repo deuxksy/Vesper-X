@@ -12,29 +12,29 @@
 - **보존** — 원본의 품질과 파일 구성을 그대로 유지합니다.
 - **전달** — 수집과 전송을 나누어, 무엇을 받을지와 언제 받을지를 직접 정할 수 있게 합니다.
 
-## 📦 설치
+## 빠른 시작
+
+### 설치
 
 ```bash
 mise run setup
 mise tasks ls
 ```
 
-mise는 Python 3.14와 uv를 관리합니다. 호스트의 Chrome과 aria2 RPC 데몬 연결 설정(`~/.config/url-resolver/config.toml`)은 별도로 준비합니다. 도구와 작업 목록은 [mise.toml](./mise.toml)에서 확인할 수 있습니다.
+mise는 Python 3.14와 uv를 관리합니다. 호스트의 Chrome은 별도로 준비합니다. aria2 연결 등 환경별 설정은 [설정 샘플](./config/config.example.toml)을 `~/.config/url-resolver/config.toml`로 복사해 작성합니다. 도구와 작업 목록은 [mise.toml](./mise.toml)에서 확인할 수 있습니다.
 
----
-
-## 단일 게시글 파싱
+### 단일 게시글 파싱
 
 ```bash
 mise run vesper:parse -- "<게시글 URL>" --extract-only
 ```
 
-## 문서
+## 공식 문서
 
 - [CLI 사용 가이드](./docs/okf/how-to/cli-workflows.md)
 - [아키텍처 및 파이프라인](./docs/okf/explanation/pipeline.md)
 - [전체 문서](./docs/README.md)
 
-## 📄 라이선스
+## 라이선스
 
 MIT

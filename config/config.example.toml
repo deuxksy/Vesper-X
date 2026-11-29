@@ -1,0 +1,32 @@
+# 이 파일을 ~/.config/url-resolver/config.toml로 복사한 뒤 환경에 맞게 수정합니다.
+# 주석으로 표시된 항목은 값을 바꿀 때만 활성화합니다.
+
+[aria2]
+host = "http://localhost:6800"
+# aria2 RPC 인증을 사용하는 경우 설정합니다.
+# secret = "YOUR_ARIA2_RPC_SECRET"
+# aria2 데몬에서 보이는 다운로드 경로입니다.
+# download_dir = "/downloads"
+
+# [network]
+# proxy = "http://localhost:8080"
+
+# [crawler]
+# models = ["model-name"]
+# skip_gofile = false
+
+# 구독 사이트를 사용할 때 해당 계정만 설정합니다.
+# [credentials.hegre]
+# username = "YOUR_USERNAME"
+# password = "YOUR_PASSWORD"
+
+# [credentials.w4b]
+# username = "YOUR_USERNAME"
+# password = "YOUR_PASSWORD"
+
+# 사이트를 추가하거나 기본 매핑을 변경할 때 사용합니다.
+# [sites]
+# "misskon.com" = { crawler = "category", subdir = "misskon" }
+# "cosplaytele.com" = { crawler = "cosplaytele", subdir = "cosplaytele" }
+# "hegre.com" = { crawler = "hegre", subdir = "H" }
+# "watch4beauty.com" = { crawler = "w4b", subdir = "W4B" }
