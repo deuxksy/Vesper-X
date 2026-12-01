@@ -1,62 +1,54 @@
-# 호스트 및 원격 도구
-# git: 작업 디렉터리 진입 시 fast-forward pull
-# ssh: vesper models의 heritage 보유량 조회
-# Google Chrome: 프로젝트가 사용하는 호스트 브라우저
-# aria2: heritage의 원격 다운로드 데몬 (aria2p로 RPC 호출)
-[hooks]
-enter = "git pull --ff-only"
-
-[tools]
-python = "3.14"
-uv = "0.12.5"
-
 [env]
 UV_PYTHON = "3.14"
 
-[tasks.setup]
-description = "Python 의존성과 Playwright Chromium 설치"
-depends = ["browser:install"]
-
-[tasks."deps:sync"]
-description = "uv로 Python 의존성 동기화"
-run = "uv sync"
+# 호스트 및 원격 도구
+# aria2: heritage의 원격 다운로드 데몬 (aria2p로 RPC 호출)
+# git: 작업 디렉터리 진입 시 fast-forward pull
+# Google Chrome: 프로젝트가 사용하는 호스트 브라우저
+# ssh: vesper models의 heritage 보유량 조회
+[hooks]
+enter = "git pull --ff-only"
 
 [tasks."browser:install"]
-description = "Playwright Chromium 설치"
 depends = ["deps:sync"]
+description = "Playwright Chromium 설치"
 run = "uv run playwright install chromium"
-
-[tasks.test]
-description = "pytest 실행"
-run = "uv run pytest"
 
 [tasks."vesper:census"]
 description = "사이트 전수조사와 아카이브 스캔"
 run = "uv run vesper census"
 
-[tasks.vesper]
-description = "Vesper-X CLI 실행"
-run = "uv run vesper"
-
-[tasks.url-resolver]
-description = "Vesper-X 호환 CLI 실행"
-run = "uv run url-resolver"
+[tasks."deps:sync"]
+description = "uv로 Python 의존성 동기화"
+run = "uv sync"
 
 [tasks.gallery-dl]
 description = "보조 갤러리 수집 도구를 uvx로 실행"
 run = "uvx gallery-dl"
 
-[tasks."vesper:models"]
-description = "모델과 아카이브 보유 현황 조회"
-run = "uv run vesper models"
+[tasks.setup]
+depends = ["browser:install"]
+description = "Python 의존성과 Playwright Chromium 설치"
 
-[tasks."vesper:status"]
-description = "aria2 다운로드 상태 조회"
-run = "uv run vesper status"
+[tasks.test]
+description = "pytest 실행"
+run = "uv run pytest"
 
-[tasks."vesper:parse"]
-description = "단일 게시글 파싱"
-run = "uv run vesper parse"
+[tasks.url-resolver]
+description = "Vesper-X 호환 CLI 실행"
+run = "uv run url-resolver"
+
+[tasks.vesper]
+description = "Vesper-X CLI 실행"
+run = "uv run vesper"
+
+[tasks."vesper:batch"]
+description = "텍스트 파일의 URL 일괄 처리"
+run = "uv run vesper batch"
+
+[tasks."vesper:clip"]
+description = "클립보드의 URL 파싱"
+run = "uv run vesper clip"
 
 [tasks."vesper:crawl"]
 description = "카테고리, 태그 또는 사이트 크롤링"
@@ -66,14 +58,22 @@ run = "uv run vesper crawl"
 description = "수집 큐를 aria2로 전송"
 run = "uv run vesper dispatch"
 
+[tasks."vesper:models"]
+description = "모델과 아카이브 보유 현황 조회"
+run = "uv run vesper models"
+
+[tasks."vesper:parse"]
+description = "단일 게시글 파싱"
+run = "uv run vesper parse"
+
+[tasks."vesper:status"]
+description = "aria2 다운로드 상태 조회"
+run = "uv run vesper status"
+
 [tasks."vesper:sync"]
 description = "등급별 모델의 새 게시글 동기화"
 run = "uv run vesper sync"
 
-[tasks."vesper:clip"]
-description = "클립보드의 URL 파싱"
-run = "uv run vesper clip"
-
-[tasks."vesper:batch"]
-description = "텍스트 파일의 URL 일괄 처리"
-run = "uv run vesper batch"
+[tools]
+python = "3.14"
+uv = "0.12.5"
