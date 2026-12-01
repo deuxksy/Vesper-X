@@ -483,7 +483,7 @@ def models(
     holdings = PremiumDB().holding_by_model(query)
     if info is None and not holdings:
         console.print(f"[yellow]'{query}' 을(를) cosplay.db에서 찾을 수 없습니다. "
-                      f"(data/cosplay.db 필요 - scripts/build_models_db.py)[/yellow]")
+                      f"(SQLite 모델 사전)[/yellow]")
         raise typer.Exit(1)
 
     if holdings:
@@ -524,6 +524,31 @@ def models(
     else:
         entry = info.get("cosplaytele_url") or f"https://cosplaytele.com/?s={urllib.parse.quote(info['canonical'])}"
     console.print(f"  [green]→ 추천: {site} ({n}편)[/green]  진입: {entry}")
+
+
+@app.command()
+def census(source: Optional[str] = typer.Option(None, "--source")):
+    """MissKon, CosplayTele, Heritage 전수조사 결과를 SQLite에 저장한다."""
+    import time
+    from vesper_x.census import initialize, collect, publish
+    from vesper_x.models_db import DEFAULT_DB_PATH
+
+    sources = ("misskon", "cosplaytele", "heritage")
+    if source is not None and source not in sources:
+        raise typer.BadParameter("misskon, cosplaytele, heritage 중 하나를 선택하세요.")
+    initialize(DEFAULT_DB_PATH)
+    failed = False
+    for name in (source,) if source else sources:
+        started = time.time_ns()
+        try:
+            rows = collect(name, load_config())
+            publish(DEFAULT_DB_PATH, name, started, rows)
+            console.print(f"{name} {len(rows)}건")
+        except Exception as exc:
+            console.print(f"{name} 조사 실패: {exc}")
+            failed = True
+    if failed:
+        raise typer.Exit(1)
 
 
 @app.command()

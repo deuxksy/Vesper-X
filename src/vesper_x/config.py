@@ -38,6 +38,8 @@ DEFAULT_TOML_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "
 
 @dataclass
 class AppConfig:
+    archive_host: str = "media@heritage"
+    archive_root: str = "/mnt/data2/torrent/downloads/aria"
     aria2_host: str = "ws://heritage.bun-bull.ts.net:6800"
     aria2_secret: str = ""
     download_dir: Optional[str] = None
@@ -91,6 +93,8 @@ def load_config() -> AppConfig:
     crawler_data = data.get("crawler", {})
     network_data = data.get("network", {})
     return AppConfig(
+        archive_host=data.get("archive", {}).get("host", "media@heritage"),
+        archive_root=data.get("archive", {}).get("root", "/mnt/data2/torrent/downloads/aria"),
         aria2_host=aria2_data.get("host", "ws://heritage.bun-bull.ts.net:6800"),
         aria2_secret=aria2_data.get("secret", ""),
         download_dir=aria2_data.get("download_dir"),

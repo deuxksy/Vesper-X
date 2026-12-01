@@ -14,7 +14,7 @@ htmlcov/
 .DS_Store
 *.log
 
-# Data - TSV 스냅샷은 추적, DB는 스크립트로 재생(scripts/build_models_db.py)
+# 로컬 운영 DB
 data/cosplay.db
 data/.omc/
 

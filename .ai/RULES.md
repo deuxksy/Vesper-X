@@ -12,7 +12,7 @@
 | Test | `uv run pytest` |
 | CLI 실행 | `mise run vesper:parse -- "<url>" --extract-only` |
 | 모델 조회 | `mise run vesper:models -- <이름/slug>` — 사이트 실시간 카운트 + heritage/premium(H) 보유 + 크롤 추천 |
-| cosplay.db 재생성 | `mise run db:build` — data/*.tsv에서 재생성 |
+| 전수조사 | `mise run vesper:census` |
 | Browser 설치 | `mise run browser:install` — gofile 캡처용 번들 Chromium (ouo/misskon은 실제 Chrome 사용) |
 | 수집/다운로드 분리 | `mise run vesper:crawl -- "<url>" --collect` 후 `mise run vesper:dispatch` — 2-phase (Gotchas 참조) |
 
@@ -30,7 +30,7 @@ Lint 도구는 미설정. 도입 시 이 표를 갱신한다.
 - `src/vesper_x/models.py` — `DownloadMetadata` 전송 단위
 - `src/vesper_x/config.py` — `config/default.toml`(git 추적 고정설정) + `~/.config/url-resolver/config.toml`(로컬) deep merge (`[network] proxy`, `[sites]` 도메인→crawler/subdir 매핑, `[credentials]`)
 - `src/vesper_x/models_db.py` — `ModelRegistry`: data/cosplay.db 이름 사전(변형→캐노니컬/slug). DB 부재 시 조용히 비활성
-- `scripts/build_models_db.py` + `data/*.tsv` — 전수조사 스냅샷(TSV, git 추적)에서 cosplay.db 재생성(DB는 gitignore 재생산물)
+- SQLite 시드에서 모델 사전을 설치하고 조사 결과를 운영 DB에 기록한다.
 
 Pipeline: CLI → BrowserFetcher(proxy+Chrome) → Crawler → Parser → Bypasser(ouo, real Chrome headed) → Resolver(mediafire, gofile) → DownloadMetadata → Dispatcher(aria2) → heritage extract
 
@@ -67,7 +67,7 @@ Pipeline: CLI → BrowserFetcher(proxy+Chrome) → Crawler → Parser → Bypass
 - **Hegre(H) 인증 다운로드** (2026-09-25 실측): `login` 쿠키만으로 CDN(content/cc.hegre.com) 200 — Referer 불필요, IP 바인딩 없음(직접/프록시 모두 200). members-only 링크는 비인증 HTML에도 노출되나 다운로드는 login 쿠키 필요(401). 쿠키는 수일 TTL — persistent profile(`~/.config/url-resolver/hegre_profile`)에 저장, 만료 시 재로그인
 - **Hegre URL/selector** (2026-09-25, 2026-10-24 실측): video=`/(films|massage|sexed)/<slug>`(content.hegre.com `-2160p.mp4?d=attachment`), photo=`/photos/<slug>`(cc.hegre.com `zips/<slug>-<px>px.zip`, 6000px 우선/spec 3.2), trailer(pp.hegre.com)와 정본은 CDN host로 구분. 모델명은 `a.record-model`의 `title` 속성. 로그인 폼은 `#username`/`#password`/`input.submit`(Rails CSRF — Playwright form submit으로 자동 처리). 목록 크롤링은 `/movies`, `/photos` 페이징(.infinite-scroll-pagination) 지원
 - **Hegre 파이프라인 분담**: 이력/skip은 `~/.config/url-resolver/premium.db` 단일 소스(cosplay.db dispatch_log 미참조). CDN resolve는 dispatch 직전(spec 4.3) — 실측상 TTL/IP 바인딩 없어 완화 여지 있으나 유지
-- `data/cosplay.db`는 gitignore 재생산물(`mise run db:build`로 생성) — 부재 시 `ModelRegistry`는 조용히 비활성이므로 신규 클론에서 metadata.models가 캐노니컬명이 아닌 사이트 표기로 기록되는 것은 정상 동작이다. 변형 매칭에서 `cosplayer` 등 일반명사 토큰은 제외(stopword)된다
+- 운영 DB 전체 복원으로 모델 ID와 전송 이력을 이어간다.
 - **Hegre 모델 페이지는 본인 콘텐츠 섹션(`#films-wrapper`/`#galleries-wrapper` — 사진은 `#photos-wrapper`가 아니라 galleries다)와 사이트 신작이 한 페이지에 섞인다** — `collect`는 모델 모드에서 섹션 scoping(`extract_model_content_refs`), updates 모드에서 www 정본 host + `/(films|photos|massage|sexed)/<slug>` 경로 fullmatch로 필터링한다. 페이지 전체를 긁으면 타 모델 영상이 큐에 섞인다 (2026-09-27 toree/ryonen 실측: toree 페이지 전체 81건 중 정본 2건)
 - **Hegre `/models/films/<slug>`는 실제 라우트가 아니다** — 모델 필름 탭 URL로 보이지만 접속 시 사이트 전체 신작 목록(74건)이 돌아온다. 모델 본인 목록은 `/models/<slug>`의 `#films-wrapper`만이 Source of Truth다 (2026-09-27 toree 실측)
 - **W4B 크롤러** (2026-09-28 실측): 모든 세트의 정본은 `/updates/<slug>`(films/galleries는 필터 목록, stories는 에디토리얼 제외). 다운로드 패널(ZIP+최고해상도 mp4)은 툴바 Download 클릭 후 JS가 href를 채운다 — 정적 fetch 불가, Playwright 상호작용 필수

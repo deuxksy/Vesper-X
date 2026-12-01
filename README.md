@@ -38,3 +38,7 @@ mise run vesper:parse -- "<게시글 URL>" --extract-only
 ## 라이선스
 
 MIT
+
+## SQLite 전수조사
+
+`uv run vesper census`로 세 소스를 조사한다. 한 곳만 갱신할 때는 `--source misskon`, `--source cosplaytele`, `--source heritage`를 사용한다. 최초 실행은 패키지의 SQLite 시드로 모델 사전을 설치한다. 전체 복원 시 Vesper 프로세스를 중지하고 기존 DB를 백업한 뒤 cosplay.db와 premium.db를 원래 위치에 복원한다. 각 DB에서 PRAGMA integrity_check 결과가 ok인지 확인한다.

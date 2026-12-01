@@ -11,7 +11,9 @@ import sqlite3
 from pathlib import Path
 from typing import Optional
 
-DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "cosplay.db"
+_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_DB_PATH = ((_ROOT / "data") if (_ROOT / "pyproject.toml").is_file()
+                   else Path.home() / ".config" / "url-resolver") / "cosplay.db"
 
 
 # 일반명사 토큰은 모델 매칭에 쓰지 않는다 - "ZinieQ (ジニCosplayer)"와
@@ -41,6 +43,9 @@ def _token_match(a: str, b: str) -> bool:
 class ModelRegistry:
     def __init__(self, db_path: Optional[Path] = None):
         self.db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
+        if db_path is None:
+            from vesper_x.census import initialize
+            initialize(self.db_path)
         self._conn: Optional[sqlite3.Connection] = None
         self._variants: Optional[list[tuple[str, int]]] = None  # (variant, model_id) 캐시
 

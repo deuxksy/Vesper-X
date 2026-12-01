@@ -30,9 +30,9 @@ run = "uv run playwright install chromium"
 description = "pytest 실행"
 run = "uv run pytest"
 
-[tasks."db:build"]
-description = "TSV에서 cosplay.db 재생성"
-run = "uv run python scripts/build_models_db.py"
+[tasks."vesper:census"]
+description = "사이트 전수조사와 아카이브 스캔"
+run = "uv run vesper census"
 
 [tasks.vesper]
 description = "Vesper-X CLI 실행"
