@@ -68,3 +68,25 @@ def test_resolve_mediafire_folder():
             "https://www.mediafire.com/file/k1",
             "https://www.mediafire.com/file/k2",
         ]
+
+
+def test_is_permanently_unavailable_for_404_and_error_page():
+    resolver = MediafireResolver()
+    assert resolver.is_permanently_unavailable(404, "<html></html>") is True
+    assert resolver.is_permanently_unavailable(410, "<html></html>") is True
+    assert resolver.is_permanently_unavailable(
+        200, "<html></html>", "https://www.mediafire.com/error.php?errno=320"
+    ) is True
+    assert resolver.is_permanently_unavailable(
+        200, '<h2 class="error_msg_title">Invalid or Deleted File.</h2>'
+    ) is True
+    assert resolver.is_permanently_unavailable(
+        200, '<body class="errorPage errorFileMissing">Something appears to be missing</body>'
+    ) is True
+
+
+def test_is_permanently_unavailable_false_for_transient_errors():
+    resolver = MediafireResolver()
+    assert resolver.is_permanently_unavailable(403, "<html>#challenge-error-text</html>") is False
+    assert resolver.is_permanently_unavailable(503, "<html>Service Unavailable</html>") is False
+    assert resolver.is_permanently_unavailable(200, "<html>normal page</html>") is False

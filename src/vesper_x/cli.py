@@ -120,7 +120,38 @@ def _select_crawler(url: str, config: AppConfig):
     return crawlers["category"]()
 
 
-def resolve_post(post_url: str, config: Optional[AppConfig] = None, current_tag: Optional[str] = None, fetcher: Optional[BrowserFetcher] = None) -> list[DownloadMetadata]:
+def _is_challenge_page(html_content: str) -> bool:
+    """Cloudflare 등 봇 차단/빈 페이지인지 판정 - 영구 불가 오판 방지용."""
+    lowered = (html_content or "").strip().lower()
+    if not lowered:
+        return True
+    return any(marker in lowered for marker in (
+        "just a moment...",
+        "cf-browser-verification",
+        "challenge-error-text",
+    ))
+
+
+def _mediafire_unavailable_reason(
+    mediafire_resolver: MediafireResolver,
+    mf_resp,
+    url: str,
+) -> Optional[str]:
+    status = mf_resp.status_code if isinstance(getattr(mf_resp, "status_code", None), int) else 200
+    raw_url = getattr(mf_resp, "url", None)
+    final_url = str(raw_url) if isinstance(raw_url, (str, httpx.URL)) else ""
+    if mediafire_resolver.is_permanently_unavailable(status, mf_resp.text, final_url):
+        return f"mediafire unavailable ({url})"
+    return None
+
+
+def resolve_post(
+    post_url: str,
+    config: Optional[AppConfig] = None,
+    current_tag: Optional[str] = None,
+    fetcher: Optional[BrowserFetcher] = None,
+    unavailable_reasons: Optional[list[str]] = None,
+) -> list[DownloadMetadata]:
     if config is None:
         config = load_config()
 
@@ -171,6 +202,14 @@ def resolve_post(post_url: str, config: Optional[AppConfig] = None, current_tag:
         if any(domain in post_url for domain in ["ouo.io", "ouo.press", "mediafire.com", "mega.nz", "gofile.io"]):
             links = [post_url]
 
+    has_transient_failure = False
+    permanent_reasons: list[str] = []
+    if not links:
+        if _is_challenge_page(html_content):
+            has_transient_failure = True
+        else:
+            permanent_reasons.append("no supported download links")
+
     tags = extract_tags_from_html_and_url(html_content, post_url)
     if current_tag and current_tag not in tags:
         tags.append(current_tag)
@@ -203,6 +242,7 @@ def resolve_post(post_url: str, config: Optional[AppConfig] = None, current_tag:
                     time.sleep(8 * (attempt + 1))
             if bypassed is None or "ouo.io" in bypassed or "ouo.press" in bypassed:
                 console.print(f"[yellow]Bypass failed after retry, skipping: {link}[/yellow]")
+                has_transient_failure = True
                 continue
             current_url = bypassed
 
@@ -210,14 +250,20 @@ def resolve_post(post_url: str, config: Optional[AppConfig] = None, current_tag:
         if "gofile.io" in current_url:
             if config.skip_gofile:
                 console.print(f"[yellow]Gofile 링크 스킵 (skip_gofile 활성): {current_url}[/yellow]")
+                has_transient_failure = True
                 continue
             try:
                 gf_downloads = run_async(gofile_resolver.resolve(current_url))
             except Exception as e:
                 console.print(f"[yellow]Warning resolving gofile {current_url}: {e}[/yellow]")
+                has_transient_failure = True
                 continue
             if not gf_downloads:
                 console.print(f"[yellow]No gofile downloads resolved, skipping: {current_url}[/yellow]")
+                if gofile_resolver.last_unavailable_reason:
+                    permanent_reasons.append(gofile_resolver.last_unavailable_reason)
+                else:
+                    has_transient_failure = True
                 continue
             for gf in gf_downloads:
                 results.append(
@@ -237,6 +283,9 @@ def resolve_post(post_url: str, config: Optional[AppConfig] = None, current_tag:
         # mediafire 폴더 링크는 개별 파일 여러 개로 확장된다
         if "mediafire.com" in current_url and "/folder/" in current_url:
             folder_files = mediafire_resolver.resolve_folder(current_url)
+            if not folder_files:
+                has_transient_failure = True
+                continue
             for f_url in folder_files:
                 try:
                     mf_resp = httpx.get(f_url, headers=headers, follow_redirects=True, timeout=30.0, proxy=None)
@@ -256,8 +305,15 @@ def resolve_post(post_url: str, config: Optional[AppConfig] = None, current_tag:
                                 file_page_url=f_url,
                             )
                         )
+                    else:
+                        reason = _mediafire_unavailable_reason(mediafire_resolver, mf_resp, f_url)
+                        if reason:
+                            permanent_reasons.append(reason)
+                        else:
+                            has_transient_failure = True
                 except Exception as e:
                     console.print(f"[yellow]Warning fetching Mediafire folder item {f_url}: {e}[/yellow]")
+                    has_transient_failure = True
             continue
 
         direct_url = current_url
@@ -270,10 +326,16 @@ def resolve_post(post_url: str, config: Optional[AppConfig] = None, current_tag:
                 if extracted_direct:
                     direct_url = extracted_direct
                 else:
-                    # Ignore Mediafire pages that failed to yield a direct CDN download link
+                    reason = _mediafire_unavailable_reason(mediafire_resolver, mf_resp, current_url)
+                    if reason:
+                        permanent_reasons.append(reason)
+                    else:
+                        has_transient_failure = True
+                    console.print(f"[yellow]Mediafire direct URL not found, skipping: {current_url}[/yellow]")
                     continue
             except Exception as e:
                 console.print(f"[yellow]Warning fetching Mediafire page {current_url}: {e}[/yellow]")
+                has_transient_failure = True
                 continue
 
         # Ignore non-downloadable auxiliary links like blog.mediafire.com or repair scripts
@@ -298,6 +360,9 @@ def resolve_post(post_url: str, config: Optional[AppConfig] = None, current_tag:
             file_page_url=current_url,
         )
         results.append(meta)
+
+    if not results and not has_transient_failure and permanent_reasons and unavailable_reasons is not None:
+        unavailable_reasons.extend(permanent_reasons)
 
     return results
 
@@ -681,7 +746,8 @@ def run_premium_crawl(site: str, url: Optional[str] = None, model: Optional[str]
 
 def run_crawl(url: str, pages: int = 1, limit: int = 0, extract_only: bool = False,
               output: Optional[str] = None, json_output: bool = False,
-              config: Optional[AppConfig] = None, collect: bool = False):
+              config: Optional[AppConfig] = None, collect: bool = False,
+              retry_unavailable: bool = False):
     """Crawl category or tag listing across multiple pages and process all posts.
 
     페이지를 페치할 때마다 해당 post를 즉시 resolve+dispatch 한다 (최신 페이지 우선, 스트리밍).
@@ -726,6 +792,9 @@ def run_crawl(url: str, pages: int = 1, limit: int = 0, extract_only: bool = Fal
                 if registry.is_dispatched(post_url):
                     console.print(f"[dim]({post_count}) SKIP (이미 전송됨): {post_url}[/dim]")
                     continue
+                if not retry_unavailable and registry.is_unavailable(post_url):
+                    console.print(f"[dim]({post_count}) SKIP (다운로드 불가): {post_url}[/dim]")
+                    continue
                 console.print(f"[bold cyan]({post_count})[/bold cyan] {post_url}")
 
                 # 대역 게이트: aria2 waiting 큐가 비어 있을 때만 진행한다.
@@ -735,7 +804,18 @@ def run_crawl(url: str, pages: int = 1, limit: int = 0, extract_only: bool = Fal
                     console.print(f"[dim]aria2 대기 있음 [{dispatcher.format_status(dispatcher.status_summary())}] - 30초 대기...[/dim]")
                     time.sleep(30)
 
-                metadata = resolve_post(post_url, config=config, current_tag=tag_slug, fetcher=fetcher)
+                unavail_reasons: list[str] = []
+                metadata = resolve_post(
+                    post_url,
+                    config=config,
+                    current_tag=tag_slug,
+                    fetcher=fetcher,
+                    unavailable_reasons=unavail_reasons,
+                )
+                if not metadata and unavail_reasons and not extract_only:
+                    reason = "; ".join(unavail_reasons)
+                    registry.record_unavailable(post_url, reason=reason, model_name=tag_slug)
+                    console.print(f"[yellow]Marked unavailable ({reason}): {post_url}[/yellow]")
                 all_metadata.extend(metadata)
 
                 if collect:
@@ -802,6 +882,7 @@ def crawl(
     model: Optional[str] = typer.Option(None, "--model", help="모델 전체 크롤 (hegre)"),
     new: bool = typer.Option(False, "--new", help="신작 크롤 (체크포인트 기반)"),
     collect: bool = typer.Option(False, "--collect", help="수집만: dispatch_log 큐에 저장 (dispatch는 별도 커맨드)"),
+    retry_unavailable: bool = typer.Option(False, "--retry-unavailable", help="다운로드 불가(unavailable)로 기록된 게시글도 재시도"),
     content_type: str = typer.Option("all", "--type", help="프리미엄 콘텐츠 유형: all, video, photo"),
 ):
     """Crawl category or tag listing across multiple pages and process all posts."""
@@ -822,7 +903,8 @@ def crawl(
     if skip_gofile:
         cfg.skip_gofile = True
     run_crawl(url, pages=pages, limit=limit, extract_only=extract_only,
-              output=output, json_output=json_output, config=cfg, collect=collect)
+              output=output, json_output=json_output, config=cfg, collect=collect,
+              retry_unavailable=retry_unavailable)
 
 
 @app.command()
@@ -884,6 +966,7 @@ def dispatch(
 def sync(
     grade: str = typer.Option("A", "--grade", help="동기화할 모델 등급 (기본 A)"),
     pages: int = typer.Option(1, "--pages", help="모델당 크롤 페이지 수"),
+    retry_unavailable: bool = typer.Option(False, "--retry-unavailable", help="다운로드 불가(unavailable)로 기록된 게시글도 재시도"),
 ):
     """등급별 모델 동기화: entry URL로 신규 post를 크롤+dispatch (dispatch_log 중복 스킵)."""
     registry = ModelRegistry()
@@ -898,7 +981,7 @@ def sync(
             continue
         console.print(f"[bold cyan]== {m['canonical']} ==[/bold cyan]  {m['entry_url']}")
         try:
-            run_crawl(m["entry_url"], pages=pages)
+            run_crawl(m["entry_url"], pages=pages, retry_unavailable=retry_unavailable)
         except Exception as e:
             console.print(f"[bold red]sync 실패 {m['canonical']}: {e}[/bold red]")
 

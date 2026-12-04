@@ -209,3 +209,43 @@ def test_is_dispatched_legacy_null_status_treated_dispatched(db_path):
     conn.commit(); conn.close()
     reg = ModelRegistry(db_path)
     assert reg.is_dispatched("https://misskon.com/old")
+
+
+def test_record_unavailable_and_query(db_path):
+    reg = ModelRegistry(db_path)
+    url = "https://misskon.com/dead-post/"
+    assert reg.is_unavailable(url) is False
+    reg.record_unavailable(url, reason="mediafire unavailable", model_name="Byoru")
+    assert reg.is_unavailable(url) is True
+    assert reg.is_dispatched(url) is False
+    row = reg._connect().execute(
+        "SELECT status, error, model_id FROM dispatch_log WHERE url = ?", (url,)
+    ).fetchone()
+    assert row[0] == "unavailable"
+    assert row[1] == "mediafire unavailable"
+    assert row[2] is not None
+
+
+def test_record_unavailable_does_not_overwrite_dispatched(db_path):
+    reg = ModelRegistry(db_path)
+    url = "https://misskon.com/done-post/"
+    reg.record_dispatch(url, note="done.rar")
+    reg.record_unavailable(url, reason="mediafire unavailable")
+    assert reg.is_dispatched(url) is True
+    assert reg.is_unavailable(url) is False
+
+
+def test_record_dispatch_clears_unavailable(db_path):
+    reg = ModelRegistry(db_path)
+    url = "https://misskon.com/recovered-post/"
+    reg.record_unavailable(url, reason="mediafire unavailable")
+    assert reg.is_unavailable(url) is True
+    reg.record_dispatch(url, note="recovered.rar")
+    assert reg.is_dispatched(url) is True
+    assert reg.is_unavailable(url) is False
+
+
+def test_record_unavailable_without_db_is_noop(tmp_path):
+    reg = ModelRegistry(tmp_path / "nope.db")
+    assert reg.is_unavailable("https://misskon.com/x/") is False
+    reg.record_unavailable("https://misskon.com/x/", reason="no links")

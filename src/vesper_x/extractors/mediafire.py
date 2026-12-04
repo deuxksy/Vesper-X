@@ -4,6 +4,25 @@ import httpx
 
 
 class MediafireResolver:
+    _UNAVAILABLE_MARKERS = (
+        "errorfilemissing",
+        "errorfileblocked",
+        "invalid or deleted file",
+        "something appears to be missing",
+        "dangerous file that was blocked",
+        "this file has been removed",
+        "file belongs to non-validated account",
+    )
+
+    def is_permanently_unavailable(self, status_code: int, html_content: str, final_url: str = "") -> bool:
+        """삭제/차단 등 재시도해도 복구 불가한 MediaFire 페이지인지 판정한다."""
+        if status_code in (404, 410):
+            return True
+        if "/error.php" in (final_url or "").lower():
+            return True
+        lowered = (html_content or "").lower()
+        return any(marker in lowered for marker in self._UNAVAILABLE_MARKERS)
+
     def extract_direct_url(self, html_content: str) -> str | None:
         soup = BeautifulSoup(html_content, "html.parser")
         

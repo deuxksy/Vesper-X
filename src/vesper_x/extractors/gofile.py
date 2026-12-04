@@ -30,8 +30,10 @@ class GofileResolver:
 
     def __init__(self, proxy: Optional[str] = None):
         self.proxy = proxy
+        self.last_unavailable_reason: Optional[str] = None
 
     async def resolve(self, page_url: str) -> list[GofileDownload]:
+        self.last_unavailable_reason = None
         content_id = page_url.rstrip("/").split("/")[-1]
         body: bytes | None = None
         cookies: dict[str, str] = {}
@@ -75,6 +77,8 @@ class GofileResolver:
         except ValueError:
             logger.warning(f"gofile contents response is not JSON for {page_url}")
             return []
+        if response.get("status") in {"error-notFound", "error-deleted"}:
+            self.last_unavailable_reason = f"gofile {response.get('status')}"
         return self.build_downloads(response, token=token)
 
     @staticmethod

@@ -205,3 +205,41 @@ async def test_bypass_prunes_cookies_before_goto():
     kept = context.add_cookies.await_args.args[0]
     assert [c["name"] for c in kept] == ["cf_clearance"]
     assert result.endswith("f.rar")
+
+
+class _SubresourcePage(FakePage):
+    """goto 후 네비게이션은 mediafire 파일로 갔는데, 후속 static/subresource 요청이 오는 페이지."""
+
+    async def query_selector(self, selector):
+        if self.url == "https://ouo.io/2kRFhZ":
+            return FakeButton(self)
+        # 버튼 클릭 직후 static.mediafire.com 및 비-네비게이션 서브요청 발생 시뮬레이션
+        if "request" in self.handlers:
+            self.handlers["request"](SimpleNamespace(
+                url="https://static.mediafire.com/css/app.css",
+                is_navigation_request=lambda: False,
+            ))
+            self.handlers["request"](SimpleNamespace(
+                url="https://www.mediafire.com/api/ping",
+                is_navigation_request=lambda: False,
+            ))
+        if "response" in self.handlers:
+            self.handlers["response"](SimpleNamespace(
+                url="https://static.mediafire.com/js/app.js",
+                request=SimpleNamespace(is_navigation_request=lambda: False),
+            ))
+        return None
+
+
+@pytest.mark.asyncio
+async def test_ouo_ignores_static_mediafire_and_subresources():
+    from vesper_x.extractors.ouo import _is_target_url
+
+    assert _is_target_url("https://static.mediafire.com/css/app.css") is False
+    assert _is_target_url("https://www.mediafire.com/file/vmiao7gtcge5p2k?action=check") is True
+
+    target = "https://www.mediafire.com/file/vmiao7gtcge5p2k?action=check"
+    page = _SubresourcePage("https://ouo.io/FILZLA", target)
+    with patch("vesper_x.extractors.ouo.async_playwright", _fake_playwright(page)):
+        result = await OuoBypasser()._run_playwright_bypass("https://ouo.io/FILZLA")
+    assert result == target

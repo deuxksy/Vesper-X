@@ -118,6 +118,36 @@ class ModelRegistry:
             f"SELECT 1 FROM dispatch_log WHERE url = ? AND {self._DISPATCHED_EXPR}",
             (url,)).fetchone() is not None
 
+    def is_unavailable(self, url: str) -> bool:
+        """영구 다운로드 불가로 기록된 URL인지 - 재크롤 중복 스킵용."""
+        conn = self._connect()
+        if conn is None:
+            return False
+        self._ensure_dispatch_log(conn)
+        return conn.execute(
+            "SELECT 1 FROM dispatch_log WHERE url = ? AND status = 'unavailable'",
+            (url,)).fetchone() is not None
+
+    def record_unavailable(self, url: str, reason: str,
+                           model_name: Optional[str] = None) -> None:
+        """영구 다운로드 불가 URL을 unavailable로 기록. dispatched 행은 덮어쓰지 않는다."""
+        conn = self._connect()
+        if conn is None:
+            return
+        self._ensure_dispatch_log(conn)
+        model_id = self._resolve_model_id(model_name) if model_name else None
+        conn.execute(
+            """INSERT INTO dispatch_log (url, model_id, status, attempted_at, error)
+               VALUES (?, ?, 'unavailable', datetime('now'), ?)
+               ON CONFLICT(url) DO UPDATE SET
+                 model_id=COALESCE(excluded.model_id, dispatch_log.model_id),
+                 status='unavailable',
+                 attempted_at=datetime('now'),
+                 error=excluded.error
+               WHERE COALESCE(dispatch_log.status, 'dispatched') <> 'dispatched'""",
+            (url, model_id, reason))
+        conn.commit()
+
     def record_collect(self, file_page_url: str, post_url: str, title: str,
                        site: str, direct_url: Optional[str] = None,
                        model_name: Optional[str] = None,

@@ -114,6 +114,7 @@ def test_crawl_dispatches_each_post_immediately():
 
     registry_stub = MagicMock()
     registry_stub.is_dispatched.return_value = False
+    registry_stub.is_unavailable.return_value = False
     with patch("vesper_x.cli.BrowserFetcher") as bf_cls, \
          patch("vesper_x.cli.load_config", return_value=AppConfig(proxy=None)), \
          patch("vesper_x.cli.resolve_post", return_value=[meta]) as mock_resolve, \
@@ -161,6 +162,7 @@ def test_crawl_waits_when_aria2_queue_is_full():
                             user_agent="ua", filename="x.rar", source_page="https://misskon.com/p1/")
     registry_stub = MagicMock()
     registry_stub.is_dispatched.return_value = False
+    registry_stub.is_unavailable.return_value = False
     with patch("vesper_x.cli.BrowserFetcher") as bf_cls, \
          patch("vesper_x.cli.load_config", return_value=AppConfig()), \
          patch("vesper_x.cli.resolve_post", return_value=[meta]), \
@@ -194,6 +196,7 @@ def test_crawl_collect_mode_queues_without_dispatch():
 
     registry_stub = MagicMock()
     registry_stub.is_dispatched.return_value = False
+    registry_stub.is_unavailable.return_value = False
     with patch("vesper_x.cli.BrowserFetcher") as bf_cls, \
          patch("vesper_x.cli.load_config", return_value=AppConfig(proxy=None)), \
          patch("vesper_x.cli.resolve_post", return_value=[meta]), \
@@ -295,3 +298,136 @@ def test_dispatch_command_failure_marks_failed():
         registry_stub.mark_failed.assert_called_once()
         registry_stub.mark_dispatched.assert_not_called()
         disp_cls.return_value.dispatch.assert_not_called()
+
+
+def test_resolve_post_reports_unavailable_for_no_supported_links():
+    fetcher = MagicMock()
+    fetcher.fetch.return_value = '<html><body><a href="https://1024terabox.com/s/xyz">TB</a></body></html>'
+    reasons: list[str] = []
+    results = resolve_post("https://misskon.com/tb-only/", fetcher=fetcher, unavailable_reasons=reasons)
+    assert results == []
+    assert reasons == ["no supported download links"]
+
+
+def test_resolve_post_does_not_report_unavailable_on_ouo_failure():
+    fetcher = MagicMock()
+    fetcher.fetch.return_value = '<html><body><a href="https://ouo.io/abc">dl</a></body></html>'
+    reasons: list[str] = []
+    with patch("vesper_x.extractors.ouo.OuoBypasser.resolve", return_value="https://ouo.io/abc"), \
+         patch("vesper_x.cli.time.sleep"):
+        results = resolve_post("https://misskon.com/ouo-fail/", fetcher=fetcher, unavailable_reasons=reasons)
+    assert results == []
+    assert reasons == []
+
+
+def test_resolve_post_reports_unavailable_for_deleted_mediafire():
+    fetcher = MagicMock()
+    fetcher.fetch.return_value = '<html><body><a href="https://www.mediafire.com/file/dead/x.rar">mf</a></body></html>'
+    mf_resp = MagicMock()
+    mf_resp.status_code = 404
+    mf_resp.url = "https://www.mediafire.com/error.php?errno=320"
+    mf_resp.text = '<body class="errorFileMissing">Invalid or Deleted File.</body>'
+    reasons: list[str] = []
+    with patch("vesper_x.cli.httpx.get", return_value=mf_resp):
+        results = resolve_post("https://misskon.com/dead-mf/", fetcher=fetcher, unavailable_reasons=reasons)
+    assert results == []
+    assert len(reasons) == 1
+    assert "mediafire unavailable" in reasons[0]
+
+
+def test_resolve_post_does_not_report_unavailable_for_mediafire_403():
+    fetcher = MagicMock()
+    fetcher.fetch.return_value = '<html><body><a href="https://www.mediafire.com/file/cf/x.rar">mf</a></body></html>'
+    mf_resp = MagicMock()
+    mf_resp.status_code = 403
+    mf_resp.url = "https://www.mediafire.com/file/cf/x.rar"
+    mf_resp.text = "<html><title>Just a moment...</title><div id='challenge-error-text'></div></html>"
+    reasons: list[str] = []
+    with patch("vesper_x.cli.httpx.get", return_value=mf_resp):
+        results = resolve_post("https://misskon.com/cf-mf/", fetcher=fetcher, unavailable_reasons=reasons)
+    assert results == []
+    assert reasons == []
+
+
+def test_resolve_post_mixed_permanent_and_transient_not_unavailable():
+    fetcher = MagicMock()
+    fetcher.fetch.return_value = (
+        '<html><body>'
+        '<a href="https://www.mediafire.com/file/dead/x.rar">mf1</a>'
+        '<a href="https://ouo.io/fail1">ouo</a>'
+        '</body></html>'
+    )
+    mf_resp = MagicMock()
+    mf_resp.status_code = 404
+    mf_resp.url = "https://www.mediafire.com/error.php?errno=320"
+    mf_resp.text = "Invalid or Deleted File."
+    reasons: list[str] = []
+    with patch("vesper_x.cli.httpx.get", return_value=mf_resp), \
+         patch("vesper_x.extractors.ouo.OuoBypasser.resolve", return_value="https://ouo.io/fail1"), \
+         patch("vesper_x.cli.time.sleep"):
+        results = resolve_post("https://misskon.com/mixed/", fetcher=fetcher, unavailable_reasons=reasons)
+    assert results == []
+    assert reasons == []
+
+
+def test_crawl_records_unavailable_and_skips_next_time():
+    page1 = '<h2 class="post-box-title"><a href="https://misskon.com/dead1/">Dead1</a></h2>'
+    fetcher = MagicMock()
+    fetcher.fetch.return_value = page1
+
+    registry_stub = MagicMock()
+    registry_stub.is_dispatched.return_value = False
+    registry_stub.is_unavailable.return_value = False
+
+    def fake_resolve(post_url, config=None, current_tag=None, fetcher=None, unavailable_reasons=None):
+        if unavailable_reasons is not None:
+            unavailable_reasons.append("no supported download links")
+        return []
+
+    with patch("vesper_x.cli.BrowserFetcher") as bf_cls, \
+         patch("vesper_x.cli.load_config", return_value=AppConfig(proxy=None)), \
+         patch("vesper_x.cli.resolve_post", side_effect=fake_resolve) as mock_resolve, \
+         patch("vesper_x.cli.ModelRegistry", return_value=registry_stub), \
+         patch("vesper_x.cli.Aria2Dispatcher") as disp_cls:
+        bf_cls.return_value.__enter__.return_value = fetcher
+        disp_cls.return_value.waiting_count.return_value = 0
+        res1 = runner.invoke(app, ["crawl", "https://misskon.com/tag/t/"])
+        assert res1.exit_code == 0
+        registry_stub.record_unavailable.assert_called_once_with(
+            "https://misskon.com/dead1/", reason="no supported download links", model_name="t"
+        )
+        assert mock_resolve.call_count == 1
+
+        # 2번째 실행: is_unavailable=True -> skip
+        registry_stub.is_unavailable.return_value = True
+        res2 = runner.invoke(app, ["crawl", "https://misskon.com/tag/t/"])
+        assert res2.exit_code == 0
+        assert mock_resolve.call_count == 1
+
+        # --retry-unavailable 지정 시 다시 시도
+        res3 = runner.invoke(app, ["crawl", "https://misskon.com/tag/t/", "--retry-unavailable"])
+        assert res3.exit_code == 0
+        assert mock_resolve.call_count == 2
+
+
+def test_crawl_extract_only_does_not_record_unavailable():
+    page1 = '<h2 class="post-box-title"><a href="https://misskon.com/dead1/">Dead1</a></h2>'
+    fetcher = MagicMock()
+    fetcher.fetch.return_value = page1
+    registry_stub = MagicMock()
+    registry_stub.is_dispatched.return_value = False
+    registry_stub.is_unavailable.return_value = False
+
+    def fake_resolve(post_url, config=None, current_tag=None, fetcher=None, unavailable_reasons=None):
+        if unavailable_reasons is not None:
+            unavailable_reasons.append("no supported download links")
+        return []
+
+    with patch("vesper_x.cli.BrowserFetcher") as bf_cls, \
+         patch("vesper_x.cli.load_config", return_value=AppConfig(proxy=None)), \
+         patch("vesper_x.cli.resolve_post", side_effect=fake_resolve), \
+         patch("vesper_x.cli.ModelRegistry", return_value=registry_stub):
+        bf_cls.return_value.__enter__.return_value = fetcher
+        res = runner.invoke(app, ["crawl", "https://misskon.com/tag/t/", "--extract-only"])
+        assert res.exit_code == 0
+        registry_stub.record_unavailable.assert_not_called()

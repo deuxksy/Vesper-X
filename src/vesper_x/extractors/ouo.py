@@ -22,7 +22,7 @@ def _is_target_url(url: str) -> bool:
     부분문자열 검사 시 입력 URL 자체가 목적지로 오판된다.
     """
     host = (urlparse(url).hostname or "").lower()
-    if not host:
+    if not host or host == "static.mediafire.com":
         return False
     return any(host == d or host.endswith("." + d) for d in TARGET_DOMAINS)
 
@@ -74,10 +74,13 @@ class OuoBypasser:
                     target_url = url
 
             def on_response(response):
-                check_and_update_url(response.url)
+                req = getattr(response, "request", None)
+                if req is None or getattr(req, "is_navigation_request", lambda: True)():
+                    check_and_update_url(response.url)
 
             def on_request(request):
-                check_and_update_url(request.url)
+                if getattr(request, "is_navigation_request", lambda: True)():
+                    check_and_update_url(request.url)
 
             def on_popup(popup):
                 # 버튼 클릭 시 광고 popup이 뜬다 - 즉시 닫는다
