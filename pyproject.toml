@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "vesper-x"
-version = "0.2.0"
+version = "0.3.0"
 description = "Vesper-X: Direct Link Extractor & Shortener Bypass Automation Suite"
 readme = "README.md"
 license = "MIT"
