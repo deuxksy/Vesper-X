@@ -1,6 +1,8 @@
-# Heritage 아카이브 정리 모듈화
+# aria2 이후 작업의 모듈화 — Heritage 아카이브 정리
 
 ## 목표와 선택
+
+파이프라인의 aria2 이전(크롤 → 파싱 → 우회 → resolve → dispatch)은 이미 `extractors/`, `dispatchers/`, `fetchers.py`로 모듈화 완료다. **aria2 이후** — 파일이 heritage에 도착한 뒤의 압축 해제·정리·이력 — 만 heritage `~/bin` 스크립트가 소유하고 있다. 이 구간의 모듈화가 목표다.
 
 heritage 쪽 파일 처리 지식 — 압축 비번, 키워드 RULE, 계층 이동 — 이 세 곳에 쪼개져 있다: vesper-X cli의 읽기 전용 ssh 호출, heritage `~/bin`의 nohup loop 2개(`extract_loop.sh`→`extract_organize.sh`, `auto_organize_loop.sh`→`organize_models.py`), RULES.md의 문서 언급. loop는 수동 기동이라 꺼지면 적체가 쌓이고 아무도 알아채지 못한다 (2026-12-26 실측: rar 130건 적체, flat 파일 102건 방치).
 
@@ -19,6 +21,8 @@ heritage 쪽 파일 처리 지식 — 압축 비번, 키워드 RULE, 계층 이�
 - 비압축 HTML(만료 URL 응답)은 삭제 후 `_garbage.log` 기록
 
 ## vesper-X 모듈 설계
+
+파이프라인 다이어그램의 `EX[extract_organize.sh]` 노드(aria2 이후 구간)가 vesper-X 코드 안으로 들어오는 것이다: `… → Dispatcher(aria2) → [heritage.py: extract → organize → 이력]`.
 
 ### `src/vesper_x/heritage.py`
 
