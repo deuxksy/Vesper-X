@@ -150,6 +150,36 @@ def test_process_extracts_and_moves(tmp_path):
     assert len(recs) == 2 and all(r["status"] == "extracted" for r in recs)
     # 성공한 아카이브는 삭제된다
     assert any("rm" in c and "Keqing" in c for c in runner.commands)
+    # 내부 폴더 판정은 ls -A -p (GNU ls -A는 슬래시를 붙이지 않는다)
+    assert any("ls -A -p" in c for c in runner.commands)
+    # find는 디렉토리 부재 시 exit 1 — [ -d ] 가드가 명령 안에 있어야 한다
+    assert any("[ -d" in c for c in runner.commands if "maxdepth 1 -type f" in c)
+    # 원본 이식 충실도: 이동 전 대상 부모 mkdir
+    assert any(c.startswith("mkdir -p") for c in runner.commands)
+
+
+def test_process_merges_into_existing_dest(tmp_path):
+    history = HeritageHistory(tmp_path / "h.db")
+    runner = FakeRunner({**EXTRACT_OK,
+                         "maxdepth 1 -type f": "misskon|Pure Media Vol.9.rar\n",
+                         "test -e": "Y\n"})          # 대상 존재 → 병합 경로
+    arch = HeritageArchive(runner, history)
+    report = arch.process()
+    assert report["extracted"] == 1
+    # 병합 명령: 자식 단위 존재 확인(덮어쓰기 금지) + tmp 잔여 삭제
+    assert any("basename" in c and "rm -rf" in c for c in runner.commands)
+
+
+def test_process_rerun_is_idempotent(tmp_path):
+    history = HeritageHistory(tmp_path / "h.db")
+    runner = FakeRunner(dict(EXTRACT_OK))
+    arch = HeritageArchive(runner, history)
+    first = arch.process()
+    runner.commands.clear()
+    second = arch.process()
+    assert first["extracted"] == 2
+    assert second["extracted"] == 0 and second["skipped"] == 2   # is_done skip
+    assert not any("7zz" in c for c in runner.commands)          # 재실행은 원망을 타지 않는다
 
 
 def test_process_incomplete_aria2_skipped(tmp_path):
@@ -259,3 +289,15 @@ def test_process_cleanup_etc_already_in_place(tmp_path):
     report = HeritageArchive(runner, HeritageHistory(tmp_path / "h.db")).process()
     assert report["moved"] == 0
     assert not any("mv" in c for c in runner.commands)
+
+
+def test_cleanup_etc_merge_removes_source(tmp_path):
+    # 병합 후 원본 폴더는 지워야 한다 — 안 지우면 매 패스 재병합·재기록된다 (원본 rmtree 대응)
+    runner = FakeRunner({
+        "maxdepth 1 -type f": "",
+        "-mindepth 1 -type d": "Cncmeng8 vol 2\n",
+        "test -e": "Y\n", "mv": "", "chown": "",
+    })
+    report = HeritageArchive(runner, HeritageHistory(tmp_path / "h.db")).process()
+    assert report["moved"] == 1
+    assert any("basename" in c and "rm -rf" in c for c in runner.commands)

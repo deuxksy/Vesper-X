@@ -183,6 +183,7 @@ class HeritageArchive:
         """사이트별 최상위 파일을 아카이브/flat/미완성으로 분류한다."""
         result: dict = {"archives": [], "flat": [], "incomplete": []}
         parts = [
+            f"[ -d {shlex.quote(self._site_dir(s))} ] && "
             f"find {shlex.quote(self._site_dir(s))} -maxdepth 1 -type f "
             f"! -name '.*' -printf '{s}|%f\\n'"
             for s in self.SITES]
@@ -297,7 +298,7 @@ class HeritageArchive:
             self.history.record(rel, "archive", "failed", "extract failed")
             report["failed"] += 1
             return
-        out = self.runner.run(f"ls -A {shlex.quote(tmp)}")
+        out = self.runner.run(f"ls -A -p {shlex.quote(tmp)}")
         entries = [e.strip() for e in out.splitlines() if e.strip()]
         if not entries:
             self.runner.run(f"rm -rf {shlex.quote(tmp)}")
@@ -308,19 +309,18 @@ class HeritageArchive:
         if len(inner_dirs) == 1:
             folder = inner_dirs[0]
             source = f"{tmp}/{folder}"
-            cleanup_tmp = f"rm -rf {shlex.quote(tmp)}"
         else:
             folder = decode_archive_name(stem)
             source = tmp
-            cleanup_tmp = ""
+        cleanup_tmp = f"rm -rf {shlex.quote(tmp)}"
         dest_parent = match_rule(f"{folder} {stem}") or "ETC"
         dest = f"{self.root}/{dest_parent}/{folder}"
+        self.runner.run(f"mkdir -p {shlex.quote(f'{self.root}/{dest_parent}')}")
         if "Y" in self.runner.run(f"test -e {shlex.quote(dest)} && echo Y; true"):
             self.runner.run(self._merge_cmd(source, dest, cleanup_tmp))
         else:
             self.runner.run(f"mv {shlex.quote(source)} {shlex.quote(dest)}")
-            if cleanup_tmp:
-                self.runner.run(cleanup_tmp)
+            self.runner.run(cleanup_tmp)
         self.runner.run(f"chown -R media:media {shlex.quote(dest)}")
         self.runner.run(f"rm {shlex.quote(path)}")
         self.history.record(rel, "archive", "extracted", f"pw={matched} -> {dest_parent}/{folder}")
@@ -334,9 +334,10 @@ class HeritageArchive:
                 f"[ -e \"$d\" ] || mv \"$sub\" \"$d\"; done; {cleanup_tmp or 'true'}")
 
     def _cleanup_etc(self, report: dict) -> None:
-        """ETC 안의 어긋난 폴더를 RULEdestination으로 재배치한다."""
+        """ETC 안의 어긋난 폴더를 RULE destination으로 재배치한다."""
         etc = f"{self.root}/ETC"
         out = self.runner.run(
+            f"[ -d {shlex.quote(etc)} ] && "
             f"find {shlex.quote(etc)} -maxdepth 1 -mindepth 1 -type d -printf '%f\\n'")
         for folder in (line.strip() for line in out.splitlines()):
             if not folder:
@@ -349,8 +350,10 @@ class HeritageArchive:
             if report["dry_run"]:
                 continue
             try:
+                self.runner.run(f"mkdir -p {shlex.quote(f'{self.root}/{dest_parent}')}")
                 if "Y" in self.runner.run(f"test -e {shlex.quote(dest)} && echo Y; true"):
-                    self.runner.run(self._merge_cmd(f"{etc}/{folder}", dest, ""))
+                    self.runner.run(self._merge_cmd(
+                        f"{etc}/{folder}", dest, f"rm -rf {shlex.quote(etc + '/' + folder)}"))
                 else:
                     self.runner.run(f"mv {shlex.quote(etc + '/' + folder)} {shlex.quote(dest)}")
                 self.runner.run(f"chown -R media:media {shlex.quote(dest)}")
