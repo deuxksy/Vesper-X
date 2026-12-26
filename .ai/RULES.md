@@ -44,6 +44,7 @@ Pipeline: CLI → BrowserFetcher(proxy+Chrome) → Crawler → Parser → Bypass
   - 최상위 권역 분류: `KOR` / `JPN` / `CHN` / `SEA` / `WEST` (5대 독립 리그 우선 분류) ➡️ `ETC` (미분류 폴백)
   - 아티스트 디렉토리 명명: `영어 (원문)` 포맷 및 A-Z 정렬 기준 (예: `Byoru (ビョル)`, `Tiny Asa (アサ)`, `Aqua (水淼)`)
   - 계층 구조: `[권역] > [아티스트 (원문)] > [개별 앨범 세트]`
+- **문서 어조**: README·AGENTS.md는 물론 `mise.toml`의 description·주석까지 가장 신사스러운 어조로 작성한다 — README "철학" 섹션의 단정하고 정중한 문체가 기준
 - Test는 실 network 없이 mock으로 작성 (전 test suite가 mock 기반)
 - Python >= 3.12 표준 library 우선
 
