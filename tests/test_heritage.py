@@ -1,6 +1,7 @@
 from vesper_x.heritage import (RULES, match_rule, decode_archive_name,
                                is_html_garbage, PASSWORDS, HeritageHistory,
-                               HeritageRunner, HeritageSSHError)
+                               HeritageRunner, HeritageSSHError,
+                               HeritageArchive)
 import subprocess
 
 
@@ -97,3 +98,149 @@ def test_runner_exhausted_raises(monkeypatch):
         assert False
     except HeritageSSHError:
         pass
+
+
+class FakeRunner:
+    """outputs: 명령 부분문자열 → stdout. fail_keys에 히트하는 명령은 run_ok이 False."""
+
+    def __init__(self, outputs, fail_keys=()):
+        self.outputs = outputs
+        self.fail_keys = tuple(fail_keys)
+        self.commands = []
+
+    def run(self, cmd):
+        self.commands.append(cmd)
+        for key, out in self.outputs.items():
+            if key in cmd:
+                return out
+        return ""
+
+    def run_ok(self, cmd):
+        self.commands.append(cmd)
+        if any(k in cmd for k in self.fail_keys):
+            return False
+        return any(key in cmd for key in self.outputs)
+
+
+# scan()의 파싱 결과만 pins — 라인 형식은 "site|name"
+SCAN_OUT = (
+    "cosplaytele|MS - Keqing.rar\n"
+    "cosplaytele|Clockwork-Girl-Collection-1_result-scaled.webp\n"
+    "misskon|Pure Media Vol.9.rar\n"
+)
+EXTRACT_OK = {
+    "maxdepth 1 -type f": SCAN_OUT,
+    "[ -e": "",              # .aria2 마커 없음
+    "test -e": "",           # 대상 폴더 없음 → 이동
+    "head -c": "Rar!\x1a\x07\x00",
+    "7zz t": "", "7zz x": "",
+    "ls -A": "Album Folder/\n",   # 해제 결과 내부 폴더 1개
+    "mv": "", "rm": "", "chown": "",
+}
+
+
+def test_process_extracts_and_moves(tmp_path):
+    history = HeritageHistory(tmp_path / "h.db")
+    runner = FakeRunner(dict(EXTRACT_OK))
+    arch = HeritageArchive(runner, history)
+    report = arch.process()
+    assert report["extracted"] == 2
+    assert report["dry_run"] is False
+    recs = [r for r in history.recent(20) if r["kind"] == "archive"]
+    assert len(recs) == 2 and all(r["status"] == "extracted" for r in recs)
+    # 성공한 아카이브는 삭제된다
+    assert any("rm" in c and "Keqing" in c for c in runner.commands)
+
+
+def test_process_incomplete_aria2_skipped(tmp_path):
+    history = HeritageHistory(tmp_path / "h.db")
+    runner = FakeRunner({**EXTRACT_OK,
+                         "maxdepth 1 -type f": "misskon|pending.rar.aria2\nmisskon|Pure Media Vol.9.rar\n"})
+    arch = HeritageArchive(runner, history)
+    report = arch.process()
+    assert report["skipped"] == 1
+    assert any(r["path"] == "misskon/pending.rar" and r["status"] == "skipped"
+               for r in history.recent())
+    assert not history.is_done("misskon/pending.rar")   # 다운로드 완료 후 재검사 가능해야 한다
+
+
+def test_process_html_garbage_removed(tmp_path):
+    history = HeritageHistory(tmp_path / "h.db")
+    runner = FakeRunner({**EXTRACT_OK,
+                          "maxdepth 1 -type f": "cosplaytele|expired.rar\n",
+                          "head -c": "<!DOCTYPE html>"})
+    arch = HeritageArchive(runner, history)
+    report = arch.process()
+    assert report["garbage"] == 1
+    assert any("rm" in c and "expired" in c for c in runner.commands)
+    assert any(r["status"] == "garbage" for r in history.recent())
+
+
+def test_process_dry_run_no_writes(tmp_path):
+    history = HeritageHistory(tmp_path / "h.db")
+    runner = FakeRunner({**EXTRACT_OK,
+                         "maxdepth 1 -type f": "misskon|Pure Media Vol.9.rar\n"})
+    arch = HeritageArchive(runner, history)
+    report = arch.process(dry_run=True)
+    assert report["dry_run"] is True and report["extracted"] == 0
+    assert any(p["op"] == "extract" for p in report["plan"])
+    assert not any("7zz" in c or "chown" in c for c in runner.commands)
+    assert not any("mv" in c or "rm " in c for c in runner.commands)
+
+
+def test_plan_flat(tmp_path):
+    arch = HeritageArchive(FakeRunner({}), HeritageHistory(tmp_path / "f.db"))
+    assert arch.plan_flat("Clockwork-Girl-Collection.webp") is None      # 미매칭 → 제자리
+    assert arch.plan_flat("Yeha Collection 1.webp") == {"op": "flat_move", "dest": "KOR/Yeha (예하)"}
+
+
+def test_process_moves_matched_flat(tmp_path):
+    history = HeritageHistory(tmp_path / "h.db")
+    runner = FakeRunner({**EXTRACT_OK,
+                         "maxdepth 1 -type f": "cosplaytele|Yeha Collection.webp\n"})
+    arch = HeritageArchive(runner, history)
+    report = arch.process()
+    assert report["moved"] == 1
+    assert any("mv" in c and "Yeha Collection.webp" in c for c in runner.commands)
+    assert any(r["kind"] == "flat" and r["status"] == "moved" for r in history.recent())
+
+
+def test_process_password_failure_keeps_file(tmp_path):
+    history = HeritageHistory(tmp_path / "h.db")
+    runner = FakeRunner(dict(EXTRACT_OK), fail_keys=("7zz t",))
+    arch = HeritageArchive(runner, history)
+    report = arch.process()
+    assert report["failed"] == 2          # 두 아카이브 모두 비번 실패
+    assert not any("rm" in c for c in runner.commands)   # 파일 보존
+    assert all(r["status"] == "failed" for r in history.recent(20) if r["kind"] == "archive")
+
+
+def test_process_item_exception_does_not_break_pass(tmp_path):
+    history = HeritageHistory(tmp_path / "h.db")
+
+    class BoomRunner(FakeRunner):
+        def run(self, cmd):
+            if "bad" in cmd:
+                raise RuntimeError("boom")
+            return super().run(cmd)
+
+    runner = BoomRunner({**EXTRACT_OK,
+                         "maxdepth 1 -type f": "cosplaytele|bad file.rar\ncosplaytele|MS - Keqing.rar\n"})
+    arch = HeritageArchive(runner, history)
+    report = arch.process()
+    assert report["failed"] == 1 and report["extracted"] == 1
+
+
+def test_process_cleanup_etc(tmp_path):
+    history = HeritageHistory(tmp_path / "h.db")
+    runner = FakeRunner({
+        "maxdepth 1 -type f": "",                       # 루트 스캔: 없음
+        "-mindepth 1 -type d": "Cncmeng8 vol 2\n",     # ETC 안 어긋난 폴더
+        "test -e": "",
+        "mv": "", "chown": "",
+    })
+    arch = HeritageArchive(runner, history)
+    report = arch.process()
+    assert report["moved"] >= 1
+    assert any("mv" in c and "Cncmeng8 vol 2" in c for c in runner.commands)
+    assert any(r["kind"] == "folder" and r["status"] == "moved" for r in history.recent())
