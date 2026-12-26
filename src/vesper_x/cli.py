@@ -25,6 +25,7 @@ from vesper_x.extractors.mediafire import MediafireResolver
 from vesper_x.extractors.misskon import MisskonParser
 from vesper_x.extractors.ouo import OuoBypasser
 from vesper_x.fetchers import BrowserFetcher
+from vesper_x.heritage import HeritageArchive, HeritageHistory, HeritageRunner
 from vesper_x.models import DownloadMetadata
 from vesper_x.models_db import ModelRegistry
 from vesper_x.premium_db import PremiumDB
@@ -917,6 +918,7 @@ def crawl(
 @app.command()
 def dispatch(
     limit: int = typer.Option(0, "--limit", help="최대 처리 수 (0=전체)"),
+    no_heritage: bool = typer.Option(False, "--no-heritage", help="완료 후 heritage 정리 패스 생략"),
 ):
     """collected 수집 큐를 다운로드한다 - mediafire는 dispatch 직전 재 resolve."""
     config = load_config()
@@ -967,6 +969,60 @@ def dispatch(
             fail += 1
             console.print(f"[bold red]dispatch 실패 {url}: {e}[/bold red]")
     console.print(f"[bold]완료: dispatch {ok}, 실패 {fail}[/bold]")
+    if not no_heritage:
+        _heritage_pass(config, dry_run=False)
+
+
+def _build_heritage(config: AppConfig) -> HeritageArchive:
+    """config에서 배선한 HeritageArchive 생성자 — heritage 커맨드들이 공유한다."""
+    return HeritageArchive(HeritageRunner(config.archive_host),
+                           HeritageHistory(), config.archive_root)
+
+
+def _heritage_pass(config: AppConfig, dry_run: bool) -> None:
+    """heritage 정리 1패스 — dispatch 완료 후 자동 실행되는 트리거 지점."""
+    try:
+        report = _build_heritage(config).process(dry_run=dry_run)
+    except Exception as e:
+        console.print(f"[bold red]heritage 정리 실패: {e}[/bold red]")
+        return
+    console.print(
+        f"[bold]heritage 정리: 이동 {report['moved']} · 해제 {report['extracted']} "
+        f"· 쓰레기 {report['garbage']} · skip {report['skipped']} · 실패 {report['failed']}[/bold]")
+
+
+heritage_app = typer.Typer(help="heritage 아카이브 정리 — 압축 해제·RULE 배치·이력")
+app.add_typer(heritage_app, name="heritage")
+
+
+@heritage_app.command("status")
+def heritage_status():
+    """적체 현황과 최근 처리 이력을 조회한다 - read-only."""
+    config = load_config()
+    scan = _build_heritage(config).scan()
+    for site in ("cosplaytele", "misskon", "root"):
+        arcs = sum(1 for s, _ in scan["archives"] if s == site)
+        flats = sum(1 for s, _ in scan["flat"] if s == site)
+        console.print(f"[bold]{site}[/bold]: 압축 {arcs} · flat {flats}")
+    console.print(f"[bold]미완성(.aria2)[/bold]: {len(scan['incomplete'])}")
+    for row in HeritageHistory().recent():
+        console.print(f"[dim]{row['processed_at']} {row['path']} "
+                      f"({row['kind']}/{row['status']})[/dim]")
+
+
+@heritage_app.command("process")
+def heritage_process(
+    dry_run: bool = typer.Option(False, "--dry-run", help="계획만 출력하고 실행하지 않는다"),
+):
+    """정리 1패스를 실행한다 - 디버깅용. 평소에는 dispatch가 자동 실행한다."""
+    config = load_config()
+    report = _build_heritage(config).process(dry_run=dry_run)
+    for p in report["plan"]:
+        console.print(f"[dim]plan: {p}[/dim]")
+    console.print(
+        f"[bold]{'DRY RUN' if report['dry_run'] else '정리 완료'}: "
+        f"이동 {report['moved']} · 해제 {report['extracted']} "
+        f"· 쓰레기 {report['garbage']} · skip {report['skipped']} · 실패 {report['failed']}[/bold]")
 
 
 @app.command()
