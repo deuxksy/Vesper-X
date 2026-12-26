@@ -51,11 +51,11 @@ graph TD
         CFG -.-> P2
     end
 
-    CLI[vesper CLI - parse/crawl/clip/batch/models/dispatch] --> BR{진입 분기}
+    CLI[vesper CLI - parse/crawl/clip/batch/models/dispatch/heritage] --> BR{진입 분기}
     BR -->|무료 부류| F1
     BR -->|premium| P1
     FM --> AR[Aria2Dispatcher - aria2p RPC]
     PM --> AR
     AR --> HD[heritage aria2 daemon - /downloads/subdir - 프록시 미경유 직접 다운로드]
-    HD --> EX[extract_organize.sh - zip 해제/분류]
+    HD --> EX[heritage.py - vesper 모듈 - 압축 해제/RULE 배치/이력]
 ```
