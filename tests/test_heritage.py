@@ -1,4 +1,7 @@
-from vesper_x.heritage import RULES, match_rule, decode_archive_name, is_html_garbage, PASSWORDS, HeritageHistory
+from vesper_x.heritage import (RULES, match_rule, decode_archive_name,
+                               is_html_garbage, PASSWORDS, HeritageHistory,
+                               HeritageRunner, HeritageSSHError)
+import subprocess
 
 
 def test_rules_targets_are_relative_posix_paths():
@@ -54,3 +57,43 @@ def test_history_upsert_and_recent(tmp_path):
     assert len(rows) == 2
     assert rows[0]["path"] in ("aria/a.rar", "aria/b.rar")
     assert any(r["path"] == "aria/a.rar" and r["status"] == "extracted" for r in rows)
+
+
+def _fake_run(results):
+    calls = []
+
+    def fake(cmd, **kwargs):
+        calls.append(cmd)
+        return results[len(calls) - 1]
+
+    fake.calls = calls
+    return fake
+
+
+def test_runner_success(monkeypatch):
+    r = HeritageRunner()
+    monkeypatch.setattr(subprocess, "run",
+                        _fake_run([subprocess.CompletedProcess([], 0, stdout="ok\n", stderr="")]))
+    assert r.run("echo ok") == "ok"
+
+
+def test_runner_retries_then_succeeds(monkeypatch):
+    r = HeritageRunner(retries=3)
+    monkeypatch.setattr(subprocess, "run",
+                        _fake_run([
+                            subprocess.CompletedProcess([], 255, stdout="", stderr="tailscale"),
+                            subprocess.CompletedProcess([], 255, stdout="", stderr="tailscale"),
+                            subprocess.CompletedProcess([], 0, stdout="ok", stderr=""),
+                        ]))
+    assert r.run("ls") == "ok"
+
+
+def test_runner_exhausted_raises(monkeypatch):
+    r = HeritageRunner(retries=2)
+    monkeypatch.setattr(subprocess, "run",
+                        _fake_run([subprocess.CompletedProcess([], 255, stdout="", stderr="")] * 2))
+    try:
+        r.run("ls")
+        assert False
+    except HeritageSSHError:
+        pass

@@ -50,6 +50,53 @@ def is_html_garbage(head: str) -> bool:
     return "<!" in head or "<html" in head
 
 
+class HeritageSSHError(Exception):
+    """ssh 재시도를 모두 소진했을 때."""
+
+
+class HeritageRunner:
+    """ssh 실행기 — cli._live_heritage_counts와 동일한 subprocess 패턴.
+
+    tailscale 단절(exit 255)에 대비해 retries회 재시도한다.
+    """
+
+    def __init__(self, host: str = "media@heritage", timeout: int = 60, retries: int = 3):
+        self.host = host
+        self.timeout = timeout
+        self.retries = retries
+
+    def run(self, remote_cmd: str) -> str:
+        result = self._run(remote_cmd)
+        if result.returncode != 0:
+            raise HeritageSSHError(
+                f"ssh exit {result.returncode}: {remote_cmd[:80]} — {result.stderr.strip()[:120]}")
+        return result.stdout.strip()
+
+    def run_ok(self, remote_cmd: str) -> bool:
+        try:
+            self._run(remote_cmd)
+        except HeritageSSHError:
+            return False
+        return True
+
+    def _run(self, remote_cmd: str) -> subprocess.CompletedProcess:
+        last: Optional[subprocess.CompletedProcess] = None
+        for _ in range(self.retries):
+            try:
+                result = subprocess.run(
+                    ["ssh", "-o", "ConnectTimeout=10", self.host, remote_cmd],
+                    capture_output=True, text=True, timeout=self.timeout)
+                if result.returncode == 0:
+                    return result
+                last = result
+            except (subprocess.SubprocessError, OSError):
+                last = None  # 재시도 루프가 소진되면 아래에서 raise
+        if last is not None:
+            raise HeritageSSHError(
+                f"ssh exit {last.returncode} ({self.retries}회 시도): {remote_cmd[:80]}")
+        raise HeritageSSHError(f"ssh 실행 실패 ({self.retries}회 시도): {remote_cmd[:80]}")
+
+
 class HeritageHistory:
     """cosplay.db heritage_files 테이블 — '무엇을 언제 처리했는지'의 단일 소스.
 
