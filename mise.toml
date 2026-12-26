@@ -60,6 +60,10 @@ run = "uv run vesper crawl"
 description = "수집 큐를 aria2로 전송"
 run = "uv run vesper dispatch"
 
+[tasks."vesper:heritage"]
+description = "heritage 아카이브 정리 (status 조회, process 1패스)"
+run = "uv run vesper heritage"
+
 [tasks."vesper:models"]
 description = "모델과 아카이브 보유 현황 조회"
 run = "uv run vesper models"

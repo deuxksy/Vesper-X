@@ -15,6 +15,7 @@
 | 전수조사 | `mise run vesper:census` |
 | Browser 설치 | `mise run browser:install` — gofile 캡처용 번들 Chromium (ouo/misskon은 실제 Chrome 사용) |
 | 수집/다운로드 분리 | `mise run vesper:crawl -- "<url>" --collect` 후 `mise run vesper:dispatch` — 2-phase (Gotchas 참조) |
+| 아카이브 정리 | `mise run vesper:heritage -- status` · `-- process` — 적체 조회와 정리 1패스 (자동 트리거는 dispatch 완료 시) |
 
 Lint 도구는 미설정. 도입 시 이 표를 갱신한다.
 
@@ -30,6 +31,7 @@ Lint 도구는 미설정. 도입 시 이 표를 갱신한다.
 - `src/vesper_x/models.py` — `DownloadMetadata` 전송 단위
 - `src/vesper_x/config.py` — `config/default.toml`(git 추적 고정설정) + `~/.config/url-resolver/config.toml`(로컬) deep merge (`[network] proxy`, `[sites]` 도메인→crawler/subdir 매핑, `[credentials]`)
 - `src/vesper_x/models_db.py` — `ModelRegistry`: data/cosplay.db 이름 사전(변형→캐노니컬/slug). DB 부재 시 조용히 비활성
+- `src/vesper_x/heritage.py` — 정리 파이프라인 3층: HeritageRunner(ssh+재시도) · 순수 로직(RULE·비번·decode) · HeritageArchive(scan/plan/process) + HeritageHistory(cosplay.db 이력)
 - SQLite 시드에서 모델 사전을 설치하고 조사 결과를 운영 DB에 기록한다.
 
 Pipeline: CLI → BrowserFetcher(proxy+Chrome) → Crawler → Parser → Bypasser(ouo, real Chrome headed) → Resolver(mediafire, gofile) → DownloadMetadata → Dispatcher(aria2) → heritage extract

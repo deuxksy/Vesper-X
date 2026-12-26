@@ -37,3 +37,12 @@ mise run vesper:crawl -- "https://www.hegre.com/movies" --site hegre --pages 3  
 ```bash
 mise run vesper:models -- zinieq
 ```
+
+## 아카이브 정리 (heritage)
+
+```bash
+mise run vesper:heritage -- status    # 원경 적체와 정리 이력 조회
+mise run vesper:heritage -- process   # 정리 1패스 실행
+```
+
+`vesper dispatch`가 완료되면 정리 1패스가 자동으로 따라갑니다 (`--no-heritage`로 생략합니다).
