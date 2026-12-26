@@ -15,6 +15,17 @@ ECH_LAUNCH_ARGS = [
     "--dns-over-https-templates=https://dns.google/dns-query",
 ]
 
+# Cloudflare 챌린지 페이지 서명 — 챌린지를 그대로 파싱하면 게시물이 0건으로 조용히 삼켜진다
+CF_SIGNATURES = ("just a moment", "cf-turnstile", "challenge-platform", "cf_chl_")
+CF_MAX_RECHECKS = 3
+CF_WAIT_MS = 3000
+
+
+def is_cloudflare_challenge(html: str) -> bool:
+    """문서 앞부분에서 Cloudflare 챌린지 서명을 찾는다."""
+    head = html[:3000].lower()
+    return any(sig in head for sig in CF_SIGNATURES)
+
 
 class BrowserFetcher:
     """실제 Chrome(channel=chrome)을 1회 launch 후 page를 재사용하는 sync page fetcher.
@@ -43,7 +54,14 @@ class BrowserFetcher:
 
     def fetch(self, url: str, timeout_ms: int = 30000) -> str:
         self._page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
-        return self._page.content()
+        html = self._page.content()
+        # 챌린지 페이지면 JS가 풀릴 때까지 기다렸다가 다시 받는다
+        for _ in range(CF_MAX_RECHECKS):
+            if not is_cloudflare_challenge(html):
+                break
+            self._page.wait_for_timeout(CF_WAIT_MS)
+            html = self._page.content()
+        return html
 
     def __exit__(self, exc_type, exc, tb) -> None:
         if self._browser:

@@ -1,6 +1,6 @@
 from unittest.mock import MagicMock, patch
 
-from vesper_x.fetchers import BrowserFetcher, ECH_LAUNCH_ARGS
+from vesper_x.fetchers import BrowserFetcher, ECH_LAUNCH_ARGS, is_cloudflare_challenge
 
 
 def _mock_playwright():
@@ -63,3 +63,40 @@ def test_browser_fetcher_launch_failure_propagates():
         except RuntimeError:
             raised = True
         assert raised
+
+
+def test_is_cloudflare_challenge():
+    assert is_cloudflare_challenge("<html><head><title>Just a moment...</title>")
+    assert is_cloudflare_challenge("<html><body><div class='cf-turnstile'></div>")
+    assert not is_cloudflare_challenge("<html><body>misskon post listing here")
+
+
+def test_fetch_retries_cloudflare_challenge():
+    patcher, launch, browser, page = _mock_playwright()
+    try:
+        # 첫 fetch는 챌린지, 재확인에서 실사용자가 열린다
+        page.content.side_effect = [
+            "<html><title>Just a moment...</title>",
+            "<html>real page</html>",
+        ]
+        with BrowserFetcher() as fetcher:
+            html = fetcher.fetch("https://example.com")
+    finally:
+        patcher.stop()
+
+    assert html == "<html>real page</html>"
+    assert page.wait_for_timeout.call_count >= 1
+
+
+def test_fetch_gives_up_after_max_rechecks():
+    patcher, launch, browser, page = _mock_playwright()
+    try:
+        page.content.return_value = "<html><title>Just a moment...</title>"
+        with BrowserFetcher() as fetcher:
+            html = fetcher.fetch("https://example.com")
+    finally:
+        patcher.stop()
+
+    # 최대 재확인 횟수까지 기다리고 마지막으로 받은 것을 그대로 돌려준다
+    assert html == "<html><title>Just a moment...</title>"
+    assert page.wait_for_timeout.call_count == 3
