@@ -38,10 +38,15 @@ flat 파일(사이트 디렉토리에 떨어진 개별 webp/jpg)은 기존 스�
 
 `(path PRIMARY KEY, kind, status, detail, processed_at)`. status: `moved`/`extracted`/`garbage`/`skipped`/`failed`. 멱등성은 테이블과 파일시스템 상태(압축 존재 여부, `.aria2` 잔존)로 담보한다 — 이미 처리된 경로는 재시작 후에도 skip. 이 테이블이 "무엇을 언제 처리했는지"의 단일 소스이며, loop가 꺼져 있던 공백을 메운다.
 
+### 트리거 — dispatch 후 자동 (C)
+
+`vesper dispatch`가 aria2에 모두 전송한 뒤 `heritage process` 1패스를 이어서 실행한다. 다운로드 완료 시점의 정리가 워크플로("dispatch → 완료 → 정리")와 자연스럽고, 상시 loop가 필요 없다. 아직 내려받는 파일은 `.aria2` 잔존으로 skip되므로 일부만 정리되어도 문제가 없고, 다음 dispatch나 수동 process가 나머지를 마무리한다. 수동 진입은 디버깅·적체 정리용으로 유지한다.
+
 ### CLI
 
 - `vesper heritage status` — 적체 rar 수(사이트별), flat 파일 수, `heritage_files` 최근 처리 요약. read-only
 - `vesper heritage process [--dry-run]` — 1패스. dry-run은 계획만 출력하고 쓰지 않는다
+- `vesper dispatch` — 완료 후 heritage process 자동 호출 (건너뛸 수 있는 플래그 제공)
 
 기존 `vesper models`의 heritage 카운트(`_live_heritage_counts`)는 그대로 두되, 가능하면 모듈 Runner로 흡수한다 (동작 변경 없는 리팩토링).
 
@@ -61,6 +66,7 @@ heritage `~/bin`의 loop 2개를 stop하고, 스크립트 4개(`extract_loop.sh`
 - `vesper heritage status`가 적체 rar·flat 파일 수와 최근 이력을 보고한다
 - `vesper heritage process --dry-run`이 계획만 출력하고 heritage에 쓰기를 하지 않는다
 - `vesper heritage process`가 적체 rar를 해제·정리하고, flat 파일을 RULE 매칭으로 이동하며, 전 결과를 `heritage_files`에 기록한다
+- `vesper dispatch` 완료 후 heritage process 1패스가 자동 실행되고, 건너뛰기 플래그가 동작한다
 - 재실행 시 처리 완료 항목이 skip된다 (멱등)
 - ssh 단절 시 재시도 후 실패를 보고하고, 부분 실패가 전체 패스를 깨지 않는다
 - heritage loop 2개가 stop되고 스크립트는 백업으로 남으며, RULES.md에 새 경로가 기록된다
