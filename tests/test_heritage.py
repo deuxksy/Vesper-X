@@ -1,4 +1,4 @@
-from vesper_x.heritage import RULES, match_rule, decode_archive_name, is_html_garbage, PASSWORDS
+from vesper_x.heritage import RULES, match_rule, decode_archive_name, is_html_garbage, PASSWORDS, HeritageHistory
 
 
 def test_rules_targets_are_relative_posix_paths():
@@ -30,3 +30,27 @@ def test_is_html_garbage():
 
 def test_passwords_order():
     assert PASSWORDS == ["cosplaytele", "misskon.com", "mrcong.com"]
+
+
+def test_history_record_and_is_done(tmp_path):
+    h = HeritageHistory(tmp_path / "test.db")
+    h.record("aria/misskon/x.rar", "archive", "extracted", "pw=cosplaytele")
+    assert h.is_done("aria/misskon/x.rar")
+    assert not h.is_done("aria/cosplaytele/y.rar")
+
+
+def test_history_failed_is_not_done(tmp_path):
+    h = HeritageHistory(tmp_path / "test.db")
+    h.record("aria/cosplaytele/z.rar", "archive", "failed", "no pw match")
+    assert not h.is_done("aria/cosplaytele/z.rar")
+
+
+def test_history_upsert_and_recent(tmp_path):
+    h = HeritageHistory(tmp_path / "test.db")
+    h.record("aria/a.rar", "archive", "failed", "1st")
+    h.record("aria/a.rar", "archive", "extracted", "2nd")
+    h.record("aria/b.rar", "flat", "moved", "")
+    rows = h.recent()
+    assert len(rows) == 2
+    assert rows[0]["path"] in ("aria/a.rar", "aria/b.rar")
+    assert any(r["path"] == "aria/a.rar" and r["status"] == "extracted" for r in rows)
