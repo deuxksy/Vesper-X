@@ -208,7 +208,7 @@ class HeritageArchive:
         path = f"{self._site_dir(site)}/{name}"
         if self.history.is_done(rel):
             return {"op": "skip", "why": "done", "path": rel}
-        out = self.runner.run(f"[ -e {shlex.quote(path + '.aria2')} ] && echo Y")
+        out = self.runner.run(f"[ -e {shlex.quote(path + '.aria2')} ] && echo Y; true")
         if "Y" in out:
             return {"op": "skip", "why": "incomplete", "path": rel}
         head = self.runner.run(f"head -c 6 {shlex.quote(path)}")
@@ -315,7 +315,7 @@ class HeritageArchive:
             cleanup_tmp = ""
         dest_parent = match_rule(f"{folder} {stem}") or "ETC"
         dest = f"{self.root}/{dest_parent}/{folder}"
-        if "Y" in self.runner.run(f"test -e {shlex.quote(dest)} && echo Y"):
+        if "Y" in self.runner.run(f"test -e {shlex.quote(dest)} && echo Y; true"):
             self.runner.run(self._merge_cmd(source, dest, cleanup_tmp))
         else:
             self.runner.run(f"mv {shlex.quote(source)} {shlex.quote(dest)}")
@@ -342,14 +342,14 @@ class HeritageArchive:
             if not folder:
                 continue
             dest_parent = match_rule(folder)
-            if dest_parent is None or dest_parent == "ETC":
-                continue
+            if dest_parent is None or f"ETC/{folder}" == dest_parent:
+                continue                       # 제자리에 이미 맞는 폴더는 건드리지 않는다
             dest = f"{self.root}/{dest_parent}/{folder}"
             report["plan"].append({"op": "etc_move", "name": folder, "dest": dest_parent})
             if report["dry_run"]:
                 continue
             try:
-                if "Y" in self.runner.run(f"test -e {shlex.quote(dest)} && echo Y"):
+                if "Y" in self.runner.run(f"test -e {shlex.quote(dest)} && echo Y; true"):
                     self.runner.run(self._merge_cmd(f"{etc}/{folder}", dest, ""))
                 else:
                     self.runner.run(f"mv {shlex.quote(etc + '/' + folder)} {shlex.quote(dest)}")

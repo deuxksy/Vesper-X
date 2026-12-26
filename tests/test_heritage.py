@@ -186,6 +186,9 @@ def test_process_dry_run_no_writes(tmp_path):
     assert any(p["op"] == "extract" for p in report["plan"])
     assert not any("7zz" in c or "chown" in c for c in runner.commands)
     assert not any("mv" in c or "rm " in c for c in runner.commands)
+    # 존재 확인 명령은 파일이 없어도 exit 0이어야 한다 (Runner가 non-zero를 예외로 변환)
+    assert all(c.rstrip().endswith("true") for c in runner.commands
+               if "[ -e" in c or "test -e" in c)
 
 
 def test_plan_flat(tmp_path):
@@ -244,3 +247,15 @@ def test_process_cleanup_etc(tmp_path):
     assert report["moved"] >= 1
     assert any("mv" in c and "Cncmeng8 vol 2" in c for c in runner.commands)
     assert any(r["kind"] == "folder" and r["status"] == "moved" for r in history.recent())
+
+
+def test_process_cleanup_etc_already_in_place(tmp_path):
+    # RULE 대상이 ETC 자체인 폴더(Itchika Red-Beryl 등)는 제자리 — 자기 밑으로 재배치하지 않는다
+    runner = FakeRunner({
+        "maxdepth 1 -type f": "",
+        "-mindepth 1 -type d": "Itchika Red-Beryl\nWanco chan\n",
+        "test -e": "", "mv": "", "chown": "",
+    })
+    report = HeritageArchive(runner, HeritageHistory(tmp_path / "h.db")).process()
+    assert report["moved"] == 0
+    assert not any("mv" in c for c in runner.commands)
