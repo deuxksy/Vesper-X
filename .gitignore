@@ -16,6 +16,7 @@ htmlcov/
 
 # 로컬 운영 DB
 data/cosplay.db
+data/cosplay.db.bak-*
 data/.omc/
 
 # 다운로드 콘텐츠 (수집 대상 아님)

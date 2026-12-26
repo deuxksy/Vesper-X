@@ -202,6 +202,13 @@ def resolve_post(
         if any(domain in post_url for domain in ["ouo.io", "ouo.press", "mediafire.com", "mega.nz", "gofile.io"]):
             links = [post_url]
 
+    if not links:
+        # 인라인 갤러리 포스트: 파일호스트 링크가 없으면 이미지 직링크로 수집한다
+        # (Senya Miku 실측 - cosplaytele 갤러리 <a>, misskon lazy data-src)
+        links = parser.extract_gallery_links(html_content)
+        if links:
+            console.print(f"[dim]Gallery images {len(links)} (인라인 갤러리 폴백)[/dim]")
+
     has_transient_failure = False
     permanent_reasons: list[str] = []
     if not links:

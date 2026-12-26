@@ -46,3 +46,25 @@ def test_cosplaytele_crawler_scoped_to_main():
     crawler = CosplayteleCrawler()
     post_urls = crawler.extract_post_urls(html_content)
     assert post_urls == ["https://cosplaytele.com/post-1/"]
+
+def test_cosplaytele_gallery_links_from_anchors():
+    html_content = '''
+    <html>
+      <body>
+        <nav><a href="https://cosplaytele.com/wp-content/uploads/nav-banner.webp">banner</a></nav>
+        <div class="entry-content single-page">
+          <div id="gallery-1" class="gallery">
+            <figure class="gallery-item">
+              <a href="https://cosplaytele.com/wp-content/uploads/2022/12/SenyaMiku-Tifaa-1_result.webp">
+                <img src="https://cosplaytele.com/wp-content/uploads/2022/12/thumb-150x150.webp">
+              </a>
+            </figure>
+          </div>
+        </div>
+      </body>
+    </html>
+    '''
+    parser = CosplayteleParser()
+    links = parser.extract_gallery_links(html_content)
+    # entry-content 스코프(내비 배지 제외) + <a> 직링크만 수집(img 썸네일 src는 data-src 전용)
+    assert links == ["https://cosplaytele.com/wp-content/uploads/2022/12/SenyaMiku-Tifaa-1_result.webp"]
